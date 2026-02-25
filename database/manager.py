@@ -145,6 +145,86 @@ class DatabaseManager:
             conn.close()
 
     def update_pereval(self, pereval_id: int, new_data: Dict) -> Tuple[bool, str]:
+    
+        
+        conn = self._get_connection()
+        try:
+            with conn:
+                with conn.cursor() as cur:
+                    # Проверяем статус
+                    cur.execute("SELECT status FROM perevals WHERE id = %s", (pereval_id,))
+                    result = cur.fetchone()
+                    
+                    if not result:
+                        return False, "Перевал не найден"
+                    
+                    if result['status'] != 'new':
+                        return False, f"Редактирование невозможно: статус '{result['status']}'"
+                    
+                    # Обновляем координаты
+                    if 'coords' in new_data:
+                        cur.execute("SELECT coords_id FROM perevals WHERE id = %s", (pereval_id,))
+                        coords_id = cur.fetchone()['coords_id']
+                        
+                        cur.execute("""
+                            UPDATE coords 
+                            SET latitude = %s, longitude = %s, height = %s
+                            WHERE id = %s
+                        """, (new_data['coords']['latitude'], 
+                              new_data['coords']['longitude'],
+                              new_data['coords']['height'], 
+                              coords_id))
+                    
+                    # Обновляем уровни
+                    if 'level' in new_data:
+                        cur.execute("SELECT level_id FROM perevals WHERE id = %s", (pereval_id,))
+                        level_id = cur.fetchone()['level_id']
+                        
+                        cur.execute("""
+                            UPDATE levels 
+                            SET winter = %s, summer = %s, autumn = %s, spring = %s
+                            WHERE id = %s
+                        """, (new_data['level'].get('winter', ''),
+                              new_data['level'].get('summer', ''),
+                              new_data['level'].get('autumn', ''),
+                              new_data['level'].get('spring', ''),
+                              level_id))
+                    
+                    # Обновляем основные поля перевала
+                    update_fields = []
+                    values = []
+                    
+                    for field in ['beauty_title', 'title', 'other_titles', 'connect']:
+                        if field in new_data:
+                            update_fields.append(field)
+                            values.append(new_data[field])
+                    
+                    if update_fields:
+                        query = f"""
+                            UPDATE perevals 
+                            SET {', '.join([f"{field} = %s" for field in update_fields])}
+                            WHERE id = %s
+                        """
+                        values.append(pereval_id)
+                        cur.execute(query, values)
+                    
+                    # Обновляем изображения (удаляем старые, добавляем новые)
+                    if 'images' in new_data:
+                        cur.execute("DELETE FROM images WHERE pereval_id = %s", (pereval_id,))
+                        for img in new_data['images']:
+                            cur.execute(
+                                """INSERT INTO images (pereval_id, data, title) VALUES (%s, %s, %s)""",
+                                (pereval_id, img['data'], img.get('title', ''))
+                            )
+                    
+                    return True, "Запись успешно обновлена"
+                    
+        except Exception as e:
+            return False, f"Ошибка: {str(e)}"
+        finally:
+            conn.close()
+
+    def update_pereval(self, pereval_id: int, new_data: Dict) -> Tuple[bool, str]:
         """
         Обновление данных перевала, если он в статусе 'new'
         Возвращает: (успех, сообщение)
