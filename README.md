@@ -17,3 +17,4 @@ REST API для мобильного приложения Федерации с�
 2. Создать виртуальное окружение:
    ```bash
    python -m venv venv
+   **Live demo:** https://pereval-api-8.onrender.com/docs
